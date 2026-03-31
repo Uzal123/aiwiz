@@ -1,0 +1,87 @@
+services:
+  # ============ DATA LAYER ============
+  # PostgreSQL — PostgreSQL License (permissive, enterprise-safe)
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: aiwiz-postgres
+    environment:
+      POSTGRES_USER: aiwiz
+      POSTGRES_PASSWORD: aiwiz_dev
+      POSTGRES_DB: aiwiz
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/init-pgvector.sql:/docker-entrypoint-initdb.d/01-pgvector.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aiwiz"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Valkey — BSD License (Linux Foundation fork of Redis, fully open-source)
+  valkey:
+    image: valkey/valkey:8-alpine
+    container_name: aiwiz-valkey
+    ports:
+      - "6379:6379"
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ============ OBJECT STORAGE ============
+  # MinIO — AGPL v3 (enterprise-safe for internal unmodified use)
+
+  minio:
+    image: minio/minio:latest
+    container_name: aiwiz-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ============ MONITORING ============
+  # Prometheus — Apache 2.0 License (enterprise-safe)
+
+  prometheus:
+    image: prom/prometheus:v2.51.0
+    container_name: aiwiz-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infra/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+
+  # Grafana OSS — AGPL v3 (enterprise-safe for internal unmodified use)
+  grafana:
+    image: grafana/grafana:10.4.0
+    container_name: aiwiz-grafana
+    ports:
+      - "3002:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - grafana-data:/var/lib/grafana
+
+volumes:
+  postgres-data:
+  valkey-data:
+  minio-data:
+  prometheus-data:
+  grafana-data:

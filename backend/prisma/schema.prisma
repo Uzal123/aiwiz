@@ -1,0 +1,351 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============ ENUMS ============
+
+enum ProjectStatus {
+  CREATED
+  UPLOADING
+  PARSING
+  ANALYZING
+  ANALYZED
+  AWAITING_REVIEW
+  TRANSFORMING
+  DOCUMENTING
+  COMPLETED
+  DOCUMENTED
+  FAILED
+}
+
+enum FileStatus {
+  PENDING
+  PARSING
+  PARSED
+  ANALYZING
+  ANALYZED
+  TRANSFORMING
+  TRANSFORMED
+  FAILED
+}
+
+enum AgentType {
+  ANALYSIS
+  COMPATIBILITY
+  CONVERTOR
+  MODULIZER
+  REPORTING
+  DOCUMENTATION
+}
+
+enum AgentRunStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum ReviewGateStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SKIPPED
+}
+
+enum UserRole {
+  PLATFORM_ADMIN
+  PROJECT_OWNER
+  DEVELOPER
+  VIEWER
+  API_CLIENT
+}
+
+// ============ MODELS ============
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  name          String
+  passwordHash  String    @map("password_hash")
+  role          UserRole  @default(DEVELOPER)
+  avatarUrl     String?   @map("avatar_url")
+  tenantId      String    @map("tenant_id")
+
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  projects      Project[]
+  reviewGates   ReviewGate[]
+  apiKeys       ApiKey[]
+
+  @@map("users")
+}
+
+model ApiKey {
+  id          String    @id @default(uuid())
+  userId      String    @map("user_id")
+  name        String
+  keyHash     String    @unique @map("key_hash")
+  prefix      String    // first 8 chars for identification
+  lastUsedAt  DateTime? @map("last_used_at")
+  expiresAt   DateTime? @map("expires_at")
+
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("api_keys")
+}
+
+model Tenant {
+  id          String    @id @default(uuid())
+  name        String
+  slug        String    @unique
+  plan        String    @default("free")
+
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@map("tenants")
+}
+
+model Project {
+  id              String        @id @default(uuid())
+  name            String
+  description     String?
+  tenantId        String        @map("tenant_id")
+  ownerId         String        @map("owner_id")
+  status          ProjectStatus @default(CREATED)
+
+  // Source configuration
+  sourceType      String        @map("source_type") // "upload" | "github" | "gitlab" | "bitbucket" | "azure_devops"
+  sourceUrl       String?       @map("source_url")
+  sourceBranch    String?       @map("source_branch")
+  sourceLanguage  String?       @map("source_language")
+  detectedLanguages Json?       @map("detected_languages")
+  recommendations   Json?       @map("recommendations")
+
+  // Target configuration
+  targetLanguage  String?       @map("target_language")
+  targetVersion   String?       @map("target_version")
+  targetFramework String?       @map("target_framework")
+  archStyle       String?       @map("arch_style") // "monolith" | "microservices" | "serverless"
+
+  // Metrics
+  totalFiles      Int           @default(0) @map("total_files")
+  parsedFiles     Int           @default(0) @map("parsed_files")
+  totalLoc        Int           @default(0) @map("total_loc")
+  transformedLoc  Int           @default(0) @map("transformed_loc")
+
+  // Storage
+  sourceStoragePath  String?    @map("source_storage_path")
+  outputStoragePath  String?    @map("output_storage_path")
+  usirStoragePath    String?    @map("usir_storage_path")
+
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+  completedAt     DateTime?     @map("completed_at")
+
+  owner           User          @relation(fields: [ownerId], references: [id])
+  files           File[]
+  agentRuns       AgentRun[]
+  reviewGates     ReviewGate[]
+  reports         Report[]
+
+  @@index([tenantId])
+  @@index([ownerId])
+  @@map("projects")
+}
+
+model File {
+  id              String      @id @default(uuid())
+  projectId       String      @map("project_id")
+  path            String      // relative path within project
+  filename        String
+  extension       String?
+  language        String?
+  status          FileStatus  @default(PENDING)
+
+  // Metrics
+  loc             Int         @default(0)
+  complexity      Int?
+  functionCount   Int?        @map("function_count")
+
+  // Storage references
+  sourceStorageKey  String?   @map("source_storage_key")
+  usirStorageKey    String?   @map("usir_storage_key")
+  outputStorageKey  String?   @map("output_storage_key")
+
+  // IR metadata
+  usirModuleId    String?     @map("usir_module_id")
+  businessRulesCount Int?     @map("business_rules_count")
+
+  errorMessage    String?     @map("error_message")
+
+  createdAt       DateTime    @default(now()) @map("created_at")
+  updatedAt       DateTime    @updatedAt @map("updated_at")
+
+  project         Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  entities        CodeEntity[]
+  chunks          CodeChunk[]
+
+  @@unique([projectId, path])
+  @@index([projectId])
+  @@map("files")
+}
+
+model AgentRun {
+  id            String          @id @default(uuid())
+  projectId     String          @map("project_id")
+  agentType     AgentType       @map("agent_type")
+  status        AgentRunStatus  @default(QUEUED)
+
+  input         Json?
+  output        Json?
+  errorMessage  String?         @map("error_message")
+
+  // Timing
+  startedAt     DateTime?       @map("started_at")
+  completedAt   DateTime?       @map("completed_at")
+  durationMs    Int?            @map("duration_ms")
+
+  // LLM usage tracking
+  tokensUsed    Int?            @map("tokens_used")
+  modelUsed     String?         @map("model_used")
+  cost          Float?
+
+  createdAt     DateTime        @default(now()) @map("created_at")
+
+  project       Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([agentType])
+  @@map("agent_runs")
+}
+
+model ReviewGate {
+  id            String            @id @default(uuid())
+  projectId     String            @map("project_id")
+  reviewerId    String?           @map("reviewer_id")
+  status        ReviewGateStatus  @default(PENDING)
+
+  stage         String            // "post_analysis" | "post_transformation"
+  summary       Json?
+  flaggedItems  Json?             @map("flagged_items")
+  feedback      String?
+
+  resolvedAt    DateTime?         @map("resolved_at")
+  createdAt     DateTime          @default(now()) @map("created_at")
+
+  project       Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  reviewer      User?             @relation(fields: [reviewerId], references: [id])
+
+  @@index([projectId])
+  @@map("review_gates")
+}
+
+model Report {
+  id            String    @id @default(uuid())
+  projectId     String    @map("project_id")
+  type          String    // "api_spec" | "architecture" | "business_logic" | "data_dictionary" | "transformation_audit"
+  title         String
+  content       Json?
+  storageKey    String?   @map("storage_key")
+
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  project       Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@map("reports")
+}
+
+model TransformationLog {
+  id            String    @id @default(uuid())
+  projectId     String    @map("project_id")
+  fileId        String?   @map("file_id")
+  step          String    // "parse" | "analyze" | "enrich" | "transform" | "validate"
+  level         String    // "info" | "warn" | "error"
+  message       String
+  metadata      Json?
+
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([projectId])
+  @@index([fileId])
+  @@map("transformation_logs")
+}
+
+// ============ CODE INTELLIGENCE ============
+
+model CodeEntity {
+  id          String    @id @default(uuid())
+  fileId      String    @map("file_id")
+  projectId   String    @map("project_id")
+  name        String
+  type        String    // CLASS, INTERFACE, ENUM, STRUCT, FUNCTION, METHOD, IMPORT, EXPORT, VARIABLE, CONSTANT, TYPE, NAMESPACE, PACKAGE
+  language    String?
+  startLine   Int       @map("start_line")
+  endLine     Int       @map("end_line")
+  signature   String?
+  parentName  String?   @map("parent_name")
+  metadata    Json?
+
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  file        File      @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([fileId])
+  @@index([type])
+  @@map("code_entities")
+}
+
+model CodeChunk {
+  id          String    @id @default(uuid())
+  fileId      String    @map("file_id")
+  projectId   String    @map("project_id")
+  entityId    String?   @map("entity_id")
+  content     String
+  summary     String?
+  chunkType   String    @map("chunk_type") // CLASS, FUNCTION, MODULE_HEADER, BLOCK
+  startLine   Int       @map("start_line")
+  endLine     Int       @map("end_line")
+  tokenCount  Int?      @map("token_count")
+  // embedding vector(1536) column added via raw SQL after migration
+
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  file        File      @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([fileId])
+  @@map("code_chunks")
+}
+
+model CodeRelationship {
+  id            String    @id @default(uuid())
+  projectId     String    @map("project_id")
+  sourceFileId  String    @map("source_file_id")
+  targetFileId  String?   @map("target_file_id")
+  sourceEntity  String    @map("source_entity")
+  targetEntity  String    @map("target_entity")
+  type          String    // IMPORTS, EXTENDS, IMPLEMENTS, CALLS, USES, CONTAINS
+  metadata      Json?
+
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([projectId])
+  @@index([sourceFileId])
+  @@index([targetFileId])
+  @@index([type])
+  @@map("code_relationships")
+}

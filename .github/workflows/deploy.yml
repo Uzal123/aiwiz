@@ -1,0 +1,71 @@
+name: Deploy
+
+on:
+  push:
+    tags: ["v*"]
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REGISTRY: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.us-east-1.amazonaws.com
+  EKS_CLUSTER: aiwiz-production
+
+jobs:
+  build-and-push:
+    name: Build & Push Images
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    strategy:
+      matrix:
+        service:
+          - name: backend
+            context: ./backend
+          - name: frontend
+            context: ./frontend
+          - name: parser
+            context: .
+            dockerfile: ./python/parser/Dockerfile
+          - name: orchestrator
+            context: .
+            dockerfile: ./python/orchestrator/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/build-push-action@v5
+        with:
+          context: ${{ matrix.service.context }}
+          file: ${{ matrix.service.dockerfile || format('{0}/Dockerfile', matrix.service.context) }}
+          push: true
+          tags: |
+            ${{ env.ECR_REGISTRY }}/aiwiz-${{ matrix.service.name }}:${{ github.ref_name }}
+            ${{ env.ECR_REGISTRY }}/aiwiz-${{ matrix.service.name }}:latest
+
+  deploy:
+    name: Deploy to EKS
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - run: aws eks update-kubeconfig --name ${{ env.EKS_CLUSTER }} --region ${{ env.AWS_REGION }}
+
+      - run: |
+          helm upgrade --install aiwiz ./infra/helm \
+            --set image.tag=${{ github.ref_name }} \
+            --set image.registry=${{ env.ECR_REGISTRY }} \
+            --namespace aiwiz \
+            --create-namespace \
+            --wait --timeout 10m

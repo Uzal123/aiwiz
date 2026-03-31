@@ -1,0 +1,45 @@
+# Python services
+fastapi>=0.111.0
+uvicorn[standard]>=0.30.0
+pydantic>=2.7.0
+pydantic-settings>=2.3.0
+httpx>=0.27.0
+python-multipart>=0.0.9
+
+# LLM / AI
+langchain>=0.2.0
+langchain-openai>=0.1.8
+langchain-anthropic>=0.1.15
+langchain-community>=0.2.0
+langgraph>=0.1.0
+litellm>=1.40.0
+
+# Embeddings / Vector DB
+qdrant-client>=1.9.0
+
+# Graph DB
+neo4j>=5.20.0
+
+# Data
+redis>=5.0.0
+sqlalchemy>=2.0.30
+asyncpg>=0.29.0
+aiokafka>=0.10.0
+
+# Storage
+boto3>=1.34.0
+minio>=7.2.7
+
+# Parsing
+tree-sitter>=0.22.0
+antlr4-python3-runtime>=4.13.1
+chardet>=5.2.0
+
+# Monitoring
+prometheus-client>=0.20.0
+prometheus-fastapi-instrumentator>=7.0.0
+
+# Utilities
+python-jose[cryptography]>=3.3.0
+structlog>=24.2.0
+tenacity>=8.3.0

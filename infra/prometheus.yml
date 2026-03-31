@@ -1,0 +1,44 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: "backend"
+    static_configs:
+      - targets: ["host.docker.internal:3001"]
+    metrics_path: /api/metrics
+
+  - job_name: "parser"
+    static_configs:
+      - targets: ["host.docker.internal:8001"]
+    metrics_path: /metrics
+
+  - job_name: "orchestrator"
+    static_configs:
+      - targets: ["host.docker.internal:8002"]
+    metrics_path: /metrics
+
+  - job_name: "agent-analysis"
+    static_configs:
+      - targets: ["host.docker.internal:8003"]
+    metrics_path: /metrics
+
+  - job_name: "agent-compatibility"
+    static_configs:
+      - targets: ["host.docker.internal:8004"]
+    metrics_path: /metrics
+
+  - job_name: "agent-convertor"
+    static_configs:
+      - targets: ["host.docker.internal:8005"]
+    metrics_path: /metrics
+
+  - job_name: "agent-modulizer"
+    static_configs:
+      - targets: ["host.docker.internal:8006"]
+    metrics_path: /metrics
+
+  - job_name: "agent-reporting"
+    static_configs:
+      - targets: ["host.docker.internal:8007"]
+    metrics_path: /metrics
